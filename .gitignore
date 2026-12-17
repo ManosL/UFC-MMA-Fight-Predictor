@@ -7,6 +7,7 @@ share/
 etc/
 pyvenv.cfg
 latex_code/
+docker/.env
 src/airflow/logs/
 project/UFCStats_Crawlers/build/
 project/UFCStats_Crawlers/project.egg-info/
@@ -14,6 +15,7 @@ project/UFCStats_Crawlers/setup.py
 project/UFCStats_Crawlers/setup_backup.py
 project/UFCStats_Crawlers/*.egg
 src/machine_learning/results
+src/machine_learning/streamlit/.streamlit/secrets.toml
 src/common/common.egg-info/
 __archive/
 __playground/
