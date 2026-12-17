@@ -8,6 +8,7 @@ from airflow.utils.task_group import TaskGroup
 from airflow.operators.python import PythonVirtualenvOperator, PythonOperator
 from airflow.operators.empty import EmptyOperator
 
+MLFLOW_RUNS_TASK_MAX_ACTIVE_TIS = 1
 
 def determine_version_id(param_version_id: str | None) -> str:
     default_version_id = f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H_%M_%S_%f')}_{secrets.token_hex(3)}"
@@ -122,6 +123,7 @@ with DAG(
         python_callable=run_and_log_mlflow_experiments_for_extractor_venv,
         requirements=ml_requirements,
         system_site_packages=False,
+        max_active_tis_per_dag=MLFLOW_RUNS_TASK_MAX_ACTIVE_TIS,
     ).expand(
         op_kwargs=apply_preprocessing_and_feature_engineering_task.output
     )

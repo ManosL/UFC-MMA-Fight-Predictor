@@ -10,14 +10,19 @@ This project implements an end-to-end Data Engineering pipeline for UFC fight da
 - PostgreSQL
 - MinIO
 - Docker
+- MLflow
+- Streamlit
 - PowerBI
 
 **Key Concepts:**
 - ELT pipeline
+- ML Pipeline
 - Dimensional modeling
 - SCD Type-2
 - Incremental loading
 - Data lake → warehouse architecture
+- Feature Engineering
+- Hyperparameter Tuning
 - Reporting
 
 ## Architecture
@@ -32,6 +37,7 @@ The architecture consists of the following stages:
 2. Then a small preprocessing step is performed in Python for tasks that are easier outside SQL (e.g., gender detection).
 3. Once raw data are loaded into the landing tables, the pipeline proceeds to execute the necessary SQL Scripts in order to start building the raw layer and then the Data Warehouse and the Serving Views. The Data Model and the two Loading modes will be discussed in the next sections.
 4. Then the Data Warehouse Tables and Serving Views are used by the PowerBI Report and the Machine Learning Code, respectively.
+5. Finally, the ML Pipeline reads the serving views, writes the training data and its time-based splits into MinIO, applies feature engineering, runs the experiments in MLflow and deploys the best model into the MLflow Model Registry, from where the Streamlit Predictor App loads it.
 
 ## Data Model
 
@@ -108,6 +114,21 @@ This workflow currently just creates the necessary views that the Machine Learni
 
 ![Serving Views Creation](images/dags/serving_views_creation-graph.png)
 
+### ML Pipeline Workflow
+
+This workflow takes the data from the serving views and ends up with a deployed model that the Predictor App can use. Unlike the ELT, this DAG **is not scheduled and it should be triggered manually** after the warehouse is populated. The workflow is shown below:
+
+![ML Pipeline](images/dags/ml_pipeline-graph.png)
+
+In high level, it does the following:
+
+1. Writes the training data into MinIO and splits them into **time-based folds**, in order to validate the models only on fights that happened after the ones they were trained on.
+2. Builds different variants of the dataset through feature engineering, e.g. using the difference between the two fighters' stats or adding each fight with the fighters swapped.
+3. Runs a grid search over a set of classifiers for each dataset variant and logs every run, along with its metrics and its inference model, into MLflow.
+4. Selects the best run and deploys its model to the MLflow Model Registry as the **champion**, **only if** it is better than the currently deployed one.
+
+For a detailed explanation of each step, check [src/machine_learning/README.md](https://github.com/ManosL/UFC-MMA-Fight-Predictor/blob/master/src/machine_learning/README.md#how-the-ml-pipeline-works).
+
 ## Reporting
 
 In order to demonstrate a proper usage of my data model-until I build the ML Pipeline-, I decided to build a report with various dashboards. The following dashboards demonstrate how the warehouse can be used to generate insights on fight outcomes and fighter performance.
@@ -139,10 +160,28 @@ In this report, I analyze around the finishing methods and in fact monitor the f
 - If we use the gender slice, we can see that the most popular method among female fighters is the Submission while for men it is the KO/TKO.
 - Men's welterweight seems to be the weight class with most finishers.
 
+## Predictor App
+
+In order to actually use the model, I built a small Streamlit app that runs as the **streamlit** Docker service at [localhost:8501](http://localhost:8501). In the app, the user selects the gender, the weight class and the red and blue corner fighters among the ones that have fought in that or the adjacent weight classes. Then, the app shows a head-to-head comparison of the two fighters' stats and, after the user specifies if it's a title fight and presses **Predict**, it shows the probability of each fighter winning or of a draw.
+
+The app reads the fighters' data from the warehouse and loads the **champion** model from the MLflow Model Registry, which means that it always uses the latest deployed model without any change in the app. If the ML Pipeline has not run yet, there is no champion and the **Predict** button is disabled.
+
+Some limitations that you should keep in mind:
+
+- Only fighters that have at least one UFC fight in the warehouse are shown, so a fighter who is about to make their UFC debut cannot be selected.
+- The fighters' stats are the latest ones in the warehouse. So, if the selected fighters fought recently, you should run the ELT first in order to get an up-to-date prediction.
+- Title fights are assumed to be 5 rounds and the rest 3 rounds, which is not always the case(e.g. non-title main events).
+- The gender of the fighters is detected during processing and it is prone to error, so some fighters may appear in the wrong gender.
+- Depending on the deployed model, the prediction may change slightly if you swap the corners of the fighters.
+
+<p align="center">
+  <img src="images/predictor_app.png" alt="Predictor App">
+</p>
+
 ## Running the Project
 
 - To start the Docker Infrastructure and also access the services (Airflow, Scrapyd, MinIO, Postgres, MLflow), check [docker/README.md](https://github.com/ManosL/UFC-MMA-Fight-Predictor/blob/master/docker/README.md).
-- In order to run the Machine Learning Experiments and Predictor(aka Demo) check [src/machine_learning/README.md](https://github.com/ManosL/UFC-MMA-Fight-Predictor/blob/master/src/machine_learning/README.md).
+- In order to run the ML Pipeline and the Predictor App, check [src/machine_learning/README.md](https://github.com/ManosL/UFC-MMA-Fight-Predictor/blob/master/src/machine_learning/README.md).
 - For the report, after starting the infrastructure, you should open the **.pbix** file.
 
 ## Future Work
@@ -155,6 +194,6 @@ In this report, I analyze around the finishing methods and in fact monitor the f
 
 ### Machine Learning
 
-- Build an ML Pipeline utilising also MLflow to log experiments & deploy best model.
-- Build a predictor app.
+- Optimize performance of ML Pipeline.
+- Optimize predictive performance of the resulting ML Model.
 - Model Performance monitoring(this will require Data Engineering work also along with building a PowerBI report).

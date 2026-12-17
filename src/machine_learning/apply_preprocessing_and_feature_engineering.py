@@ -60,8 +60,6 @@ def main(
 
     bucket_name = os.environ.get("MINIO_ML_TRAINING_DATA_BUCKET_NAME")
 
-    # TODO: THINK OF DOING IT IN AIRFLOW IN ORDER TO HAVE THEM DONE IN PARALLEL
-    # OR DO IT INSIDE THE SCRIPT IN PARALLEL
     feature_extractors = [
         (
             "GeneralProcessing",

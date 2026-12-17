@@ -16,7 +16,7 @@ SELECT
     dim_fighter_1."DIM_Fighter_Name" AS "Fighter_1_Name",
     DATE_PART(
         'year',
-        AGE(CURRENT_DATE, dim_fighter_1."DIM_Fighter_Date_of_Birth")
+        AGE(dim_date."DIM_Date_Full"::DATE, dim_fighter_1."DIM_Fighter_Date_of_Birth")
     ) AS "Fighter_1_Age",
     dim_fighter_1."DIM_Fighter_Wins" AS "Fighter_1_Wins",
     dim_fighter_1."DIM_Fighter_Loses" AS "Fighter_1_Loses",
@@ -37,7 +37,7 @@ SELECT
     dim_fighter_2."DIM_Fighter_Name" AS "Fighter_2_Name",
     DATE_PART(
         'year',
-        AGE(CURRENT_DATE, dim_fighter_2."DIM_Fighter_Date_of_Birth")
+        AGE(dim_date."DIM_Date_Full"::DATE, dim_fighter_2."DIM_Fighter_Date_of_Birth")
     ) AS "Fighter_2_Age",
     dim_fighter_2."DIM_Fighter_Wins" AS "Fighter_2_Wins",
     dim_fighter_2."DIM_Fighter_Loses" AS "Fighter_2_Loses",

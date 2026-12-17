@@ -1,274 +1,85 @@
 ## Overview
 
-In this README, I will provide the necessary instructions to run the Machine Learning experiments and the demo.
+In this README, I will explain how the ML Pipeline works and provide the necessary instructions to run it, inspect its results in MLflow and use the Predictor App.
 
-NOTE: This will be applicable until I create the ML Pipeline and the Application or the API that makes the predictions.
+## How the ML Pipeline Works
 
-## Manual
+The ML Pipeline is the `ml_pipeline` DAG, which takes the data from the serving views and ends up with a deployed model that the Predictor App can use. The workflow is shown below:
 
-### Installation instructions
+![ML Pipeline](../../images/dags/ml_pipeline-graph.png)
 
-If you've followed the instructions from [docker/README.md](https://github.com/ManosL/UFC-MMA-Fight-Predictor/blob/master/docker/README.md), you are ready to run the Experiments and the Demo.
+### Writing & Splitting the Training Data
 
-### Experiments instructions
+The first step reads the **ML_Fights** serving view and writes the whole dataset into the ML training data bucket in MinIO. Then, it splits the data into folds using a `TimeSeriesSplit` over the unique fight dates and writes each split next to the whole dataset, under the same run ID.
 
-In order to run the experiments done in order to write the report, run the following command:
+The splits are time-based because in reality we want to predict future fights using only the fights that happened before them. A random split would let the model train on fights that happened after the ones it is validated on, which gives an optimistic picture of its performance. Also, I split on dates and not on rows in order to keep all the fights of an event in the same side of the split.
 
-```
-docker exec docker-machine-learning-python-1 python experiments.py
-```
+### Preprocessing & Feature Engineering
 
-WARNING: This will take time in order to complete.
+In this step, I build different variants of the dataset, each one produced by a feature extractor. Each feature extractor is an sklearn Pipeline that has the following steps:
 
-While running this program you will see logs in terminal and the resulting graphs will be inside the *src/machine_learning/results* directory.
+1. General preprocessing,
+2. Doubling the dataset **(optional)**, where each fight is also added with the fighters swapped and the result inverted, in order for the model to not depend on which corner each fighter is. This is applied only on the train side of each split.
+3. Computing the difference between the two fighters' stats **(optional)**, in order to have one feature per stat instead of two.
+4. Dropping the columns that are not used as features.
+5. Encoding the categorical features.
+6. Scaling the features using MinMax scaling.
 
-### Demo instructions
+By combining the two optional steps, we get four possible variants: **GeneralProcessing**, **DoubleDataset**, **DifferenceDataset** and **DoubleDifferenceDataset**. Each extractor is fitted on every split and the resulting datasets are written back to MinIO. The extractor fitted on the whole dataset is also saved, because it will be part of the final inference model.
 
-In order to run the demo run the following command:
-```
-docker exec docker-machine-learning-python-1 python demo.py -p <prediction_dataset_path>
-```
-where the names of those variables are pretty descriptive, but we should also mention the following:
+Finally, this task returns the names of the extractors, which are used to dynamically map the next task, i.e. one experiments task per extractor.
 
-- Because the default dataset is in `src/data` folder the required command to run the demo is the following:
-```
-python demo.py -p ./data/Matchups.csv
-```
-I defined those parameters in case someone wants to run the demo with different datasets, but with the same
-form.
+### Running & Logging the Experiments in MLflow
 
-- `<prediction_dataset_path>` is a csv file where each row has the following form:
-```
-<weight_class>|<title_fight(true or false)>|<rounds(3 or 5)>|<fighter_1_id>|<fighter_2_id>
-```
+For each feature extractor, this step runs a set of classifiers with a grid search over their hyperparameters and logs everything into MLflow. The mapped tasks run one at a time, because the experiments are too heavy to run them in parallel on a local machine.
 
-- Demo trains a `RandomForestClassifier` with 150 estimators and the dataset is converted to be a
-Double Difference dataset, because with these configurations I saw that out classifier gave the best
-results. For more details, check `Machine_Learning_Report.pdf`.
+Each combination of extractor, classifier and hyperparameters creates a **parent run** that has one **nested run** per fold, where the classifier is trained and validated on that fold. The parent run aggregates the results of its folds and also refits the classifier on the whole dataset, in order to log it along with the fitted extractor as an `inference_pipeline` model. This way, the logged model can directly take the raw matchup data and return a prediction. What exactly is logged in each run is described in [Inspecting Results in MLflow](#inspecting-results-in-mlflow).
 
-- Note that because I could not take the gender of the fighters from their pages, I find initially
-using a library, which is prone to error. Thus, there is a case that a correct matchup will raise
-an error related to making matchup between fighters of different gender.
+### Selecting & Deploying the Best Model
+
+In the last two steps, the pipeline compares all the finished parent runs of the experiment and selects the best one. The selection rule is the following: the run with the highest mean validation accuracy wins, **but** if the improvement is smaller than 0.02, the run with the smaller gap between train and validation accuracy wins instead. The reason for this is that a very small improvement in validation accuracy is not worth a model that overfits more.
+
+Then, the same rule is applied between the best run and the currently deployed model. Only if the new run is better, its model is registered in the MLflow Model Registry as a new version of **ufc_fight_predictor** and gets the **champion** alias, which is the one that the Predictor App uses. This way, rerunning the pipeline can never replace the deployed model with a worse one.
+
+## Prerequisites
+
+Before running anything in this README, you should have done the following:
+
+- Set up and started the infrastructure by following the instructions in [docker/README.md](https://github.com/ManosL/UFC-MMA-Fight-Predictor/blob/master/docker/README.md). This also includes creating `src/machine_learning/streamlit/.streamlit/secrets.toml`, which is required by the Predictor App.
+- Populated the warehouse by running the `full_dag` DAG from the [Airflow UI](http://localhost:8080) at least once. Otherwise, the **ML_Fights** view will be empty and the ML Pipeline will have nothing to train on.
+
+## Running the ML Pipeline
+
+The ML Pipeline is the `ml_pipeline` DAG, which can be triggered **only manually** from the [Airflow UI](http://localhost:8080). When you trigger it, you can specify the following parameters:
+
+- `ml_pipeline_run_id`: If you leave it empty, a new ID is generated and the training data are written from scratch. If you set it to the ID of a previous run, the pipeline runs on the data of that run that already exist in MinIO.
+- `folds`: The number of folds of the time-based validation (default is 5).
+- `mlflow_experiment_name`: The MLflow experiment where the runs will be logged. If you leave it empty, it is the same as the run ID.
+
+If you want to change what the pipeline tries, you should edit the following:
+
+- The classifiers and their hyperparameter grids, which are defined in `EXPERIMENTS_HYPERPARAMETERS` in `run_and_log_mlflow_experiments.py`.
+- The dataset variants that are built, which are defined in the `feature_extractors` list in `apply_preprocessing_and_feature_engineering.py`.
+
+WARNING: Each combination of dataset variant, classifier and hyperparameters is trained once per fold, so adding classifiers or hyperparameter values can make the pipeline take a lot more time to complete.
+
+## Inspecting Results in MLflow
+
+After the pipeline finishes, you can inspect its results in the [MLflow UI](http://localhost:5100). In the experiment of the pipeline run, you will find the following:
+
+- **Parent runs**: One per combination of dataset variant, classifier and hyperparameters. These contain the mean and standard deviation of the train and validation accuracy across the folds, which are the metrics used to select the best model, along with the `inference_pipeline` model that the Predictor App can use.
+- **Fold runs**: Nested under each parent run, one per fold. These contain the train and validation accuracy of the fold, along with `train.csv` and `test.csv`, which contain the actual and predicted result of each fight. These are useful in order to see in which fights the model fails.
+
+In the **Models** tab, you can find the registered model **ufc_fight_predictor**. The version that has the **champion** alias is the one that is currently deployed and used by the Predictor App.
+
+![MLflow Experiment Runs](../../images/mlflow/experiment_runs.png)
+
+![MLflow Model Registry](../../images/mlflow/model_registry.png)
+
+## Predictor App
+
+The Predictor App starts along with the rest of the infrastructure and is available at [localhost:8501](http://localhost:8501). It uses the **champion** model, so you should run the ML Pipeline at least once before using it. For a description of the app and its limitations, check the [main README](https://github.com/ManosL/UFC-MMA-Fight-Predictor/blob/master/README.md#predictor-app).
 
 ## Notes
 
-- Data exist in `ML_Fighters` and `ML_Fights` views.
-- To get the latest data you should run the `full_dag`DAG from [Airflow UI](localhost:8080).
-- Match-ups should be created by hand in order to predict them.
-
-## Real-Time predictions
-
-At 05/02/2022, with the data that I could acquire until now, I tested my model in two upcoming events "UFC Fight Night: Hermansson vs. Strickland" and "UFC 271" in order to see how it will do on real-time. In order to do that I run the demo and wrote the appropriate Match-up dataset which is in `./src/data/Matchups.csv` file. The results were the following:
-
-#### UFC Fight Night: Hermansson vs. Strickland
-
-The predictions done along with the actual results are the following:
-
-```
-1 . Jack Hermansson vs Sean Strickland
-        Jack Hermansson: 40.0
-        Sean Strickland: 60.0
-        draw: 0.0
-
-Actual Winner: Sean Strickland
-
-2 . Punahele Soriano vs Nick Maximov
-        Punahele Soriano: 36.67
-        Nick Maximov: 63.33
-        draw: 0.0
-
-Actual Winner: Nick Maximov
-
-3 . Shavkat Rakhmonov vs Carlston Harris
-        Shavkat Rakhmonov: 63.33
-        Carlston Harris: 36.67
-        draw: 0.0
-
-Actual Winner: Shavkat Rakhmonov
-
-4 . Sam Alvey vs Brendan Allen
-        Sam Alvey: 30.67
-        Brendan Allen: 68.67
-        draw: 0.67
-
-Actual Winner: Brendan Allen
-
-5 . Tresean Gore vs Bryan Battle
-        Tresean Gore: 48.67
-        Bryan Battle: 50.67
-        draw: 0.67
-
-Actual Winner: Bryan Battle
-
-6 . Julian Erosa vs Steven Peterson
-        Julian Erosa: 52.0
-        Steven Peterson: 46.67
-        draw: 1.33
-
-Actual Winner: Julian Erosa
-
-7 . Miles Johns vs John Castaneda
-        Miles Johns: 68.67
-        John Castaneda: 29.33
-        draw: 2.0
-
-Actual Winner: John Castaneda
-
-8 . Hakeem Dawodu vs Michael Trizano
-        Hakeem Dawodu: 56.67
-        Michael Trizano: 40.67
-        draw: 2.67
-
-Actual Winner: Hakeem Dawodu
-
-9 . Chidi Njokuani vs Marc-Andre Barriault
-        Chidi Njokuani: 55.33
-        Marc-Andre Barriault: 44.67
-        draw: 0.0
-
-Actual Winner: Chidi Njokuani
-
-10 . Alexis Davis vs Julija Stoliarenko
-        Alexis Davis: 36.67
-        Julija Stoliarenko: 61.33
-        draw: 2.0
-
-Actual Winner: Alexis Davis
-
-11 . Jailton Almeida vs Danilo Marques
-        Jailton Almeida: 52.0
-        Danilo Marques: 46.67
-        draw: 1.33
-
-Actual Winner: Jailton Almeida
-
-12 . Jason Witt vs Phil Rowe
-        Jason Witt: 45.33
-        Phil Rowe: 54.0
-        draw: 0.67
-
-Actual Winner: Phil Rowe
-
-13 . Malcolm Gordon vs Denys Bondar
-        Malcolm Gordon: 47.33
-        Denys Bondar: 52.0
-        draw: 0.67
-
-Actual Winner: Malcolm Gordon
-```
-
-This means that my predictor achieved approximately 76% accuracy on this event, by predicting correctly 10 out of 13 fights which is pretty good and probably its better than the performance of a casual fan like me, who cannot even predict correctly fights between two relatively unknown fighters.
-
-#### UFC 271
-
-The predictions done are the following(**results are pending because the event is on 12/02**):
-```
-1. Israel Adesanya vs Robert Whittaker
-        Israel Adesanya: 64.0
-        Robert Whittaker: 36.0
-        draw: 0.0
-
-Actual Winner: Israel Adesanya
-
-2. Derrick Lewis vs Tai Tuivasa
-        Derrick Lewis: 47.33
-        Tai Tuivasa: 50.0
-        draw: 2.67
-
-Actual Winner: Tai Tuivasa
-
-3. Jared Cannonier vs Derek Brunson
-        Jared Cannonier: 38.67
-        Derek Brunson: 61.33
-        draw: 0.0
-
-Actual Winner: Jared Cannonier
-
-4. Kyler Phillips vs Marcelo Rojo
-        Kyler Phillips: 72.0
-        Marcelo Rojo: 28.0
-        draw: 0.0
-
-Actual Winner: Kyler Philips
-
-5. Bobby Green vs Nasrat Haqparast
-        Bobby Green: 40.0
-        Nasrat Haqparast: 58.0
-        draw: 2.0
-
-Actual Winner: Bobby Green
-
-6. Andrei Arlovski vs Jared Vanderaa
-        Andrei Arlovski: 50.67
-        Jared Vanderaa: 48.0
-        draw: 1.33
-
-Actual Winner: Andrei Arlovski
-
-7. Roxanne Modafferi vs Casey O'Neill
-        Roxanne Modafferi: 21.33
-        Casey O'Neill: 78.67
-        draw: 0.0
-
-Actual Winner: Casey O'Neill
-
-8. Alex Perez vs Matt Schnell
-        Alex Perez: 64.0
-        Matt Schnell: 36.0
-        draw: 0.0
-
-Actual Winner: N/A
-
-9. William Knight vs Maxim Grishin
-        William Knight: 59.33
-        Maxim Grishin: 39.33
-        draw: 1.33
-
-Actual Winner: Maxim Grishin
-
-10. Mana Martinez vs Ronnie Lawrence
-        Mana Martinez: 49.33
-        Ronnie Lawrence: 49.33
-        draw: 1.33
-
-Actual Winner: Ronnie Lawrence
-
-11. Alexander Hernandez vs Renato Moicano
-        Alexander Hernandez: 38.0
-        Renato Moicano: 62.0
-        draw: 0.0
-
-Actual Winner: Renato Moicano
-
-12. Carlos Ulberg vs Fabio Cherant
-        Carlos Ulberg: 52.67
-        Fabio Cherant: 45.33
-        draw: 2.0
-
-Actual Winner: Carlos Ulberg
-
-13. AJ Dobson vs Jacob Malkoun
-        AJ Dobson: 52.0
-        Jacob Malkoun: 47.33
-        draw: 0.67
-
-Actual Winner: Jacob Malkoun
-
-14. Douglas Silva de Andrade vs Sergey Morozov
-        Douglas Silva de Andrade: 32.0
-        Sergey Morozov: 68.0
-        draw: 0.0
-
-Actual Winner: Douglas Silva de Andrade
-
-15. Jeremiah Wells vs Blood Diamond
-        Jeremiah Wells: 42.67
-        Blood Diamond: 56.0
-        draw: 1.33
-
-Actual Winner: Jeremiah Wells
-```
-
-This means that my predictor achieved approximately 57% accuracy on this event, by predicting correctly 8 out of 14 fights which is not so good, especially considering the performance on last event.
-
-This means that our model is generally unstable considering its real-time performance in these two events. However, it is consoling that in most of the wrong prediction our model selects as winner the favorite fighter, given the odds of a bookmaker.
+- The ML Pipeline is based on the experiments of the first version of this project, which are described in `Machine_Learning_Report.pdf`.

@@ -132,7 +132,6 @@ services:
     working_dir: /workspace
     volumes:
       - ../src/machine_learning:/workspace
-      - ../src/machine_learning/results:/workspace/results
       - pip-cache:/root/.cache/pip   # speed up pip installs
     depends_on:
       create-buckets:
@@ -238,12 +237,16 @@ services:
     working_dir: /streamlit
     volumes:
       - ../src/machine_learning/streamlit:/streamlit
+      - ../src/machine_learning/run_and_log_mlflow_experiments.py:/ml_src/run_and_log_mlflow_experiments.py:ro
+      - ../src/machine_learning/feature_extractors:/ml_src/feature_extractors:ro
+      - ../src/machine_learning/ml_helpers:/ml_src/ml_helpers:ro
+      - ../src/common:/common:ro
       - pip-cache:/root/.cache/pip   # speed up pip installs
     env_file:
       - .env
     environment:
       - PYTHONUNBUFFERED=1
-      - PYTHONPATH=/streamlit
+      - PYTHONPATH=/streamlit:/ml_src:/common:/ml_src/ml_helpers
     ports:
       - "${STREAMLIT_PORT}:${STREAMLIT_PORT}"
     entrypoint: /bin/sh -lc

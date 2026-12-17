@@ -61,6 +61,7 @@ EXPERIMENTS_HYPERPARAMETERS = [
             "C": [0.1, 1.0, 10.0, 100.0],
             "kernel": ["rbf"],
             "gamma": ["scale", "auto"],
+            "probability": [True]
         },
     ),
     (
@@ -90,7 +91,7 @@ EXPERIMENTS_HYPERPARAMETERS = [
 ]
 
 
-class MLflowRunInferencePipelinerModel(mlflow.pyfunc.PythonModel):
+class MLflowRunInferencePipelineModel(mlflow.pyfunc.PythonModel):
     def __init__(
         self,
         extractor,
@@ -105,8 +106,24 @@ class MLflowRunInferencePipelinerModel(mlflow.pyfunc.PythonModel):
         model_input: pd.DataFrame,
         params: dict = None
     ) -> pd.DataFrame:
+        model_input_transformed = self.extractor.transform(model_input)
+        model_input_transformed = model_input_transformed.drop(["Fight_ID"], axis=1)
+
         return self.predictor.predict(
-            self.extractor.transform(model_input)
+            model_input_transformed            
+        )
+
+    def predict_proba(
+        self,
+        context: Any,
+        model_input: pd.DataFrame,
+        params: dict = None
+    ) -> pd.DataFrame:
+        model_input_transformed = self.extractor.transform(model_input)
+        model_input_transformed = model_input_transformed.drop(["Fight_ID"], axis=1)
+
+        return self.predictor.predict_proba(
+            model_input_transformed            
         )
 
 
@@ -206,7 +223,7 @@ def main(
                 clf_object.fit(X_train, y_train)
 
                 mlflow.sklearn.log_model(
-                    sk_model=MLflowRunInferencePipelinerModel(
+                    sk_model=MLflowRunInferencePipelineModel(
                         extractor=extractor_obj,
                         predictor=clf_object,
                     ), 
@@ -337,4 +354,8 @@ if __name__ == "__main__":
     parser.add_argument("--experiment_name", "-e", help="MLflow Experiment Name")
     args = parser.parse_args()
 
-    main(args.ml_pipeline_run_id, args.experiment_name)
+    main(
+        args.ml_pipeline_run_id, 
+        args.feature_extractor_name, 
+        args.experiment_name
+    )
