@@ -140,24 +140,20 @@ def main(
 
                 os.remove(extractor_pickle_file_path)
 
-            if "double_dataset" in extractor_obj.named_steps:
-                extractor_X_train, extractor_y_train = split_dfs(
-                    extractor_obj.transform(
-                        full_train_df,
-                        augment=True
-                    )
+            extractor_X_train, extractor_y_train = split_dfs(
+                extractor_obj.transform(
+                    full_train_df,
+                    augment=True,
+                    is_test_dataset=False
                 )
-            else:
-                extractor_X_train, extractor_y_train = split_dfs(
-                    extractor_obj.transform(
-                        full_train_df
-                    )
-                )
+            )
 
             if dataset_instance["X_test"] is not None:
                 extractor_X_test, extractor_y_test = split_dfs(
                     extractor_obj.transform(
-                        full_test_df
+                        full_test_df,
+                        augment=True,
+                        is_test_dataset=True
                     )
                 )
             else:
@@ -186,13 +182,13 @@ def build_pipeline(
         ("general_preprocessing", GeneralPreprocessingTransformer())
     ]
 
-    if to_double_dataset:
-        pipeline_steps.append(
-            (
-                "double_dataset",
-                DoubleDatasetTransformer().set_transform_request(augment=True)
-            )
+    pipeline_steps.append(
+        (
+            "double_dataset",
+            DoubleDatasetTransformer(for_test_only=not to_double_dataset)
+            .set_transform_request(augment=True, is_test_dataset=True)
         )
+    )
 
     if to_difference_dataset:
         pipeline_steps.append(

@@ -99,24 +99,34 @@ def prepare_model_input(
 def get_registered_model_and_predict(
     model,
     model_input: pd.DataFrame,
+    reversed_model_input: pd.DataFrame,
     red_corner_fighter_name: str,
     blue_corner_fighter_name: str,
 ) -> pd.DataFrame:
-    prediction = model.predict_proba(
-        context=None,
-        model_input=model_input
-    )
-    prediction = list(prediction)[0]
+    classes = list(model.predictor.classes_)
+
+    # Probabilities from the red corner's POV
+    prediction = dict(zip(
+        classes,
+        model.predict_proba(context=None, model_input=model_input)[0]
+    ))
+
+    # Probabilities with the corners swapped, i.e. from the blue corner's POV
+    reversed_prediction = dict(zip(
+        classes,
+        model.predict_proba(context=None, model_input=reversed_model_input)[0]
+    ))
+
+    # Averaging both POVs makes the prediction independent of which
+    # corner each fighter was selected in
+    red_corner_win_prob = (prediction["win"] + reversed_prediction["lose"]) / 2
+    blue_corner_win_prob = (prediction["lose"] + reversed_prediction["win"]) / 2
+    draw_prob = (prediction.get("draw", 0.0) + reversed_prediction.get("draw", 0.0)) / 2
 
     returned_prediction = {
-        class_name: f"{class_prob * 100:.2f}%"
-        for class_name, class_prob in zip(model.predictor.classes_, prediction)
-    }
-
-    returned_prediction = {
-        red_corner_fighter_name: returned_prediction["win"],
-        "draw": returned_prediction["draw"],
-        blue_corner_fighter_name: returned_prediction["lose"],
+        red_corner_fighter_name: f"{red_corner_win_prob * 100:.2f}%",
+        "draw": f"{draw_prob * 100:.2f}%",
+        blue_corner_fighter_name: f"{blue_corner_win_prob * 100:.2f}%",
     }
 
     return pd.DataFrame(returned_prediction, index=[0])

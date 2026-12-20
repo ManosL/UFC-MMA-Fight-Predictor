@@ -123,10 +123,20 @@ if selected_gender and selected_weight_class:
                     selected_blue_corner_fighter_id
                 )
 
+                reversed_model_input = prepare_model_input(
+                    fighters_data, 
+                    query_gender, 
+                    selected_weight_class, 
+                    is_title_fight,
+                    selected_blue_corner_fighter_id,
+                    selected_red_corner_fighter_id
+                )
+
                 st.dataframe(
                     get_registered_model_and_predict(
                         model,
                         model_input,
+                        reversed_model_input,
                         selected_red_corner_fighter_name,
                         selected_blue_corner_fighter_name
                     ),

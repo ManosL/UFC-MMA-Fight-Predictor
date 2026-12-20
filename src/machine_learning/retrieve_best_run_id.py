@@ -3,6 +3,18 @@ import mlflow
 from mlflow.entities import Run
 
 
+REQUIRED_METRICS = [
+    "mean_val_accuracy",
+    "std_val_accuracy",
+    "mean_baseline_val_accuracy",
+    "mean_val_log_loss",
+]
+
+
+def compute_val_accuracy_lift(metrics: dict[str, float]) -> float:
+    return metrics["mean_val_accuracy"] - metrics["mean_baseline_val_accuracy"]
+
+
 def should_replace_best_run(
     current_best_run: Run,
     candidate_for_best_run: Run,
@@ -10,13 +22,25 @@ def should_replace_best_run(
     current_best_run_metrics = current_best_run.data.metrics
     candidate_for_best_run_metrics = candidate_for_best_run.data.metrics
 
-    if 0 < candidate_for_best_run_metrics["mean_val_accuracy"] - current_best_run_metrics["mean_val_accuracy"] < 0.02:
-        current_best_run_overfitting_rate = current_best_run_metrics["mean_train_accuracy"] - current_best_run_metrics["mean_val_accuracy"]
-        candidate_for_best_run_overfitting_rate = candidate_for_best_run_metrics["mean_train_accuracy"] - candidate_for_best_run_metrics["mean_val_accuracy"]
+    # A run logged before these metrics existed can not be compared
+    if not all(metric in current_best_run_metrics for metric in REQUIRED_METRICS):
+        return True
 
-        return candidate_for_best_run_overfitting_rate < current_best_run_overfitting_rate
+    current_best_run_lift = compute_val_accuracy_lift(current_best_run_metrics)
+    candidate_for_best_run_lift = compute_val_accuracy_lift(candidate_for_best_run_metrics)
 
-    return candidate_for_best_run_metrics["mean_val_accuracy"] > current_best_run_metrics["mean_val_accuracy"]
+    # Differences smaller than the variation across the folds are treated as
+    # noise. In that case, in either direction, the run with the more
+    # reliable probabilities(lower log loss) wins.
+    margin = max(
+        current_best_run_metrics["std_val_accuracy"],
+        candidate_for_best_run_metrics["std_val_accuracy"],
+    )
+
+    if abs(candidate_for_best_run_lift - current_best_run_lift) <= margin:
+        return candidate_for_best_run_metrics["mean_val_log_loss"] < current_best_run_metrics["mean_val_log_loss"]
+
+    return candidate_for_best_run_lift > current_best_run_lift
 
 
 def main(

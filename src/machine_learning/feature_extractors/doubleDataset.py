@@ -13,10 +13,12 @@ from feature_extractors.constants import (
 class DoubleDatasetTransformer(BaseEstimator, TransformerMixin):
     def __init__(
         self,
+        for_test_only: bool,
         fighter_1_prefix: str = FIGHTER_1_PREFIX,
         fighter_2_prefix: str = FIGHTER_2_PREFIX,
         to_swap_features: list[str] = PER_FIGHTER_NUMERIC_COLUMNS + PER_FIGHTER_CATEGORICAL_FEATURES,
     ) -> None:
+        self.for_test_only = for_test_only
         self.fighter_1_prefix = fighter_1_prefix
         self.fighter_2_prefix = fighter_2_prefix
         self.to_swap_features = to_swap_features
@@ -27,8 +29,13 @@ class DoubleDatasetTransformer(BaseEstimator, TransformerMixin):
         y: pd.Series | None = None,
         *,
         augment: bool = True,
+        is_test_dataset: bool = False,
     ) -> pd.DataFrame:
-        return self.fit(X, y).transform(X, augment=augment)
+        return self.fit(X, y).transform(
+            X, 
+            augment=augment,
+            is_test_dataset=is_test_dataset
+        )
 
     def fit(
         self: Self,
@@ -43,8 +50,12 @@ class DoubleDatasetTransformer(BaseEstimator, TransformerMixin):
         X: pd.DataFrame,
         *,
         augment: bool = False,
+        is_test_dataset: bool = True,
     ) -> pd.DataFrame:
         if not augment:
+            return X.copy()
+
+        if self.for_test_only and (not is_test_dataset):
             return X.copy()
 
         if X[X["Fight_ID"].str.endswith("_doubled")].count().iloc[0] > 0:

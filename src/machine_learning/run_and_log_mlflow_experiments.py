@@ -11,12 +11,10 @@ import numpy as np
 import pandas as pd
 
 from sklearn.linear_model import LogisticRegression
-from sklearn.neighbors    import KNeighborsClassifier
 from sklearn.svm          import SVC
-from sklearn.tree         import DecisionTreeClassifier
-from sklearn.ensemble     import RandomForestClassifier, AdaBoostClassifier
+from sklearn.ensemble     import RandomForestClassifier, HistGradientBoostingClassifier
 
-from sklearn.metrics import accuracy_score
+from sklearn.metrics import accuracy_score, log_loss
 
 from common.minio_utils import MinioClient
 from feature_extractors.constants import FIGHT_ID_COLUMN
@@ -43,49 +41,38 @@ EXPERIMENTS_HYPERPARAMETERS = [
     (
         LogisticRegression,
         {
-            "C": [0.01, 0.1, 1.0, 10.0, 100.0],
-            "max_iter": [5000],
-        },
-    ),
-    (
-        KNeighborsClassifier,
-        {
-            "n_neighbors": [3, 5, 11, 21, 51],
-            "weights": ["uniform", "distance"],
-            "p": [1, 2],  # Manhattan vs Euclidean
+            "C": [0.001, 0.01, 0.1, 1.0],
+            "max_iter": [1000],
         },
     ),
     (
         SVC,
         {
-            "C": [0.1, 1.0, 10.0, 100.0],
+            "C": [0.1, 1.0],
             "kernel": ["rbf"],
-            "gamma": ["scale", "auto"],
-            "probability": [True]
-        },
-    ),
-    (
-        DecisionTreeClassifier,
-        {
-            "max_depth": [None, 5, 10, 20],
-            "min_samples_split": [2, 10, 20],
-            "min_samples_leaf": [1, 5, 10],
+            "gamma": ["scale"],
+            "probability": [True],
         },
     ),
     (
         RandomForestClassifier,
         {
-            "n_estimators": [100, 300, 500],
-            "max_depth": [None, 10, 20],
-            "min_samples_leaf": [1, 5],
-            "max_features": ["sqrt", "log2"],
+            "n_estimators": [300],
+            "min_samples_leaf": [10, 30, 100],
+            "max_features": ["sqrt", 0.3],
+            "random_state": [42],
         },
     ),
     (
-        AdaBoostClassifier,
+        HistGradientBoostingClassifier,
         {
-            "n_estimators": [50, 100, 200, 500],
-            "learning_rate": [0.01, 0.1, 0.5, 1.0],
+            "learning_rate": [0.03, 0.1],
+            "max_iter": [300],
+            "max_depth": [3, None],
+            "min_samples_leaf": [50, 200],
+            "l2_regularization": [1.0],
+            "early_stopping": [False],
+            "random_state": [42],
         },
     ),
 ]
@@ -216,6 +203,8 @@ def main(
 
                 train_accuracy_scores = [r[0] for r in results]
                 val_accuracy_scores = [r[1] for r in results]
+                baseline_val_accuracy_scores = [r[2] for r in results]
+                val_log_loss_scores = [r[3] for r in results]
 
                 _, _, X_train, _, y_train, _ = all_data
 
@@ -235,6 +224,9 @@ def main(
                 mlflow.log_metric("std_train_accuracy", np.std(train_accuracy_scores))
                 mlflow.log_metric("mean_val_accuracy", np.mean(val_accuracy_scores))
                 mlflow.log_metric("std_val_accuracy", np.std(val_accuracy_scores))
+                mlflow.log_metric("mean_baseline_val_accuracy", np.mean(baseline_val_accuracy_scores))
+                mlflow.log_metric("mean_val_log_loss", np.mean(val_log_loss_scores))
+                mlflow.log_metric("std_val_log_loss", np.std(val_log_loss_scores))
 
     return 0
 
@@ -308,7 +300,7 @@ def run_fold_experiment(
         pd.Series,
         pd.Series
     ],
-) -> tuple[float, float]:
+) -> tuple[float, float, float, float]:
     clf_object = clf_ref(**clf_experiment_hyperparameters)
 
     with mlflow.start_run(
@@ -326,6 +318,17 @@ def run_fold_experiment(
         train_accuracy = accuracy_score(y_train, train_predictions)
         val_accuracy = accuracy_score(y_test, test_predictions)
 
+        baseline_val_accuracy = y_test.value_counts(normalize=True).max()
+
+        # Results that do not exist in the train side(e.g. no draws) have
+        # no predicted probability, so they can not be scored
+        known_labels_mask = y_test.isin(clf_object.classes_).to_numpy()
+        val_log_loss = log_loss(
+            y_test[known_labels_mask],
+            clf_object.predict_proba(X_test[known_labels_mask]),
+            labels=clf_object.classes_
+        )
+
         log_detailed_results(
             train_ids,
             y_train,
@@ -342,8 +345,10 @@ def run_fold_experiment(
 
         mlflow.log_metric("train_accuracy", train_accuracy)
         mlflow.log_metric("val_accuracy", val_accuracy)
+        mlflow.log_metric("baseline_val_accuracy", baseline_val_accuracy)
+        mlflow.log_metric("val_log_loss", val_log_loss)
 
-    return train_accuracy, val_accuracy
+    return train_accuracy, val_accuracy, baseline_val_accuracy, val_log_loss
 
 
 if __name__ == "__main__":

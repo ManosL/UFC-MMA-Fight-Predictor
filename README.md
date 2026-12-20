@@ -164,7 +164,7 @@ In this report, I analyze around the finishing methods and in fact monitor the f
 
 In order to actually use the model, I built a small Streamlit app that runs as the **streamlit** Docker service at [localhost:8501](http://localhost:8501). In the app, the user selects the gender, the weight class and the red and blue corner fighters among the ones that have fought in that or the adjacent weight classes. Then, the app shows a head-to-head comparison of the two fighters' stats and, after the user specifies if it's a title fight and presses **Predict**, it shows the probability of each fighter winning or of a draw.
 
-The app reads the fighters' data from the warehouse and loads the **champion** model from the MLflow Model Registry, which means that it always uses the latest deployed model without any change in the app. If the ML Pipeline has not run yet, there is no champion and the **Predict** button is disabled.
+The app reads the fighters' data from the warehouse and loads the **champion** model from the MLflow Model Registry, which means that it always uses the latest deployed model without any change in the app. Also, it predicts each match-up in both corner orderings and averages the probabilities, so the prediction does not depend on which corner each fighter is selected in. If the ML Pipeline has not run yet, there is no champion and the **Predict** button is disabled.
 
 Some limitations that you should keep in mind:
 
@@ -172,8 +172,6 @@ Some limitations that you should keep in mind:
 - The fighters' stats are the latest ones in the warehouse. So, if the selected fighters fought recently, you should run the ELT first in order to get an up-to-date prediction.
 - Title fights are assumed to be 5 rounds and the rest 3 rounds, which is not always the case(e.g. non-title main events).
 - The gender of the fighters is detected during processing and it is prone to error, so some fighters may appear in the wrong gender.
-- Depending on the deployed model, the prediction may change slightly if you swap the corners of the fighters.
-
 <p align="center">
   <img src="images/predictor_app.png" alt="Predictor App">
 </p>

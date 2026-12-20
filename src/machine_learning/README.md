@@ -19,7 +19,7 @@ The splits are time-based because in reality we want to predict future fights us
 In this step, I build different variants of the dataset, each one produced by a feature extractor. Each feature extractor is an sklearn Pipeline that has the following steps:
 
 1. General preprocessing,
-2. Doubling the dataset **(optional)**, where each fight is also added with the fighters swapped and the result inverted, in order for the model to not depend on which corner each fighter is. This is applied only on the train side of each split.
+2. Doubling the dataset, where each fight is also added with the fighters swapped and the result inverted. This is always applied on the validation side of each split, in order for the evaluation to not depend on which corner each fighter is, and **optionally** on the train side, in order for the model to not depend on it either.
 3. Computing the difference between the two fighters' stats **(optional)**, in order to have one feature per stat instead of two.
 4. Dropping the columns that are not used as features.
 5. Encoding the categorical features.
@@ -37,9 +37,40 @@ Each combination of extractor, classifier and hyperparameters creates a **parent
 
 ### Selecting & Deploying the Best Model
 
-In the last two steps, the pipeline compares all the finished parent runs of the experiment and selects the best one. The selection rule is the following: the run with the highest mean validation accuracy wins, **but** if the improvement is smaller than 0.02, the run with the smaller gap between train and validation accuracy wins instead. The reason for this is that a very small improvement in validation accuracy is not worth a model that overfits more.
+In the last two steps, the pipeline compares all the finished parent runs of the experiment and selects the best one. The selection rule is the following: the run with the highest improvement of the mean validation accuracy over the baseline wins, **but** if the difference between two runs is smaller than the standard deviation of their validation accuracy across the folds, it is treated as noise and the run with the lower mean validation log loss wins instead. The reasoning behind these choices is explained in [Data Challenges](#data-challenges).
 
 Then, the same rule is applied between the best run and the currently deployed model. Only if the new run is better, its model is registered in the MLflow Model Registry as a new version of **ufc_fight_predictor** and gets the **champion** alias, which is the one that the Predictor App uses. This way, rerunning the pipeline can never replace the deployed model with a worse one.
+
+## Data Challenges
+
+While building the pipeline, the data presented some challenges that, if ignored, would make the model look better than it actually is. Below, I describe each of them and how I addressed it.
+
+### Information from the Future
+
+A model that predicts a fight should only know what was known before that fight. For this reason:
+- The fighters' stats in the warehouse are computed only from their previous fights and their age is computed at the date of the fight.
+- The validation is time-based, so the models are always validated on fights that happened after the ones they were trained on.
+
+### Corner Bias
+
+Fighter 1 corresponds to the red corner, which is usually assigned to the favorite or the champion. As a result, Fighter 1 wins around 62% of the fights, so a model that always predicts that Fighter 1 wins already achieves around 62% accuracy without learning anything about the fighters. Also, since in the Predictor App the user selects the corners arbitrarily, a model that relies on the corner would give a different prediction when the fighters are swapped.
+
+In order to address this:
+- Each validation fight exists in both corner orderings, which brings the accuracy of the naive prediction(baseline) down to around 50% and penalizes models that rely on the corner.
+- The baseline is logged in each run and the models are compared by their improvement over it.
+- The Predictor App predicts each match-up in both corner orderings and averages the probabilities, so its prediction does not depend on the selected corners.
+
+### Rare Draws
+
+Draws are less than 1% of the fights, which means that the models can hardly learn when a fight will end in a draw. Thus, the draw probabilities are expected to be very low and a fold where draws exist only on its validation side is still scored without failing.
+
+### Accuracy is not Enough
+
+Accuracy only checks if the predicted winner was correct, but the Predictor App shows probabilities. For this reason, I also log the **log loss**, which measures how reliable the predicted probabilities are and heavily penalizes confident wrong predictions. A model that knows nothing about the fighters has a log loss of around 0.73 in this data, so a useful model should be below it.
+
+### Noisy Comparisons
+
+The validation accuracy of a model varies across the folds, so a small difference between two runs can be just noise. For this reason, differences smaller than the standard deviation across the folds are not trusted and the more reliable probabilities decide instead. Also, the deployed model was validated on an older snapshot of the data, so the runs are compared by their improvement over the baseline rather than their raw accuracy.
 
 ## Prerequisites
 
@@ -67,8 +98,8 @@ WARNING: Each combination of dataset variant, classifier and hyperparameters is 
 
 After the pipeline finishes, you can inspect its results in the [MLflow UI](http://localhost:5100). In the experiment of the pipeline run, you will find the following:
 
-- **Parent runs**: One per combination of dataset variant, classifier and hyperparameters. These contain the mean and standard deviation of the train and validation accuracy across the folds, which are the metrics used to select the best model, along with the `inference_pipeline` model that the Predictor App can use.
-- **Fold runs**: Nested under each parent run, one per fold. These contain the train and validation accuracy of the fold, along with `train.csv` and `test.csv`, which contain the actual and predicted result of each fight. These are useful in order to see in which fights the model fails.
+- **Parent runs**: One per combination of dataset variant, classifier and hyperparameters. These contain the aggregated metrics across the folds, i.e. the train and validation accuracy, the baseline accuracy and the validation log loss, which are used to select the best model, along with the `inference_pipeline` model that the Predictor App can use.
+- **Fold runs**: Nested under each parent run, one per fold. These contain the same metrics for the fold, along with `train.csv` and `test.csv`, which contain the actual and predicted result of each fight. These are useful in order to see in which fights the model fails.
 
 In the **Models** tab, you can find the registered model **ufc_fight_predictor**. The version that has the **champion** alias is the one that is currently deployed and used by the Predictor App.
 
