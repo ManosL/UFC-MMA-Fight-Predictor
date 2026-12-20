@@ -1,4 +1,4 @@
-# UFC Data Platform – End-to-End ELT Pipeline with Airflow
+# UFC Data Platform – End-to-End ELT & Machine Learning Pipeline with Airflow
 
 ## Overview
 
@@ -131,7 +131,7 @@ For a detailed explanation of each step, check [src/machine_learning/README.md](
 
 ## Reporting
 
-In order to demonstrate a proper usage of my data model-until I build the ML Pipeline-, I decided to build a report with various dashboards. The following dashboards demonstrate how the warehouse can be used to generate insights on fight outcomes and fighter performance.
+In order to demonstrate a proper usage of my data model apart from the ML Pipeline, I decided to build a report with various dashboards. The following dashboards demonstrate how the warehouse can be used to generate insights on fight outcomes and fighter performance.
 
 ### Overview Page
 
