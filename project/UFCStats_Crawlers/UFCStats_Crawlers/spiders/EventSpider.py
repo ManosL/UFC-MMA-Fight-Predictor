@@ -11,6 +11,7 @@ from UFCStats_Crawlers.spiders.parsers.fight_parsers import get_fighter_id_name_
 from UFCStats_Crawlers.spiders.parsers.fight_parsers import get_fight_result, parse_total_stats_table
 from UFCStats_Crawlers.spiders.parsers.fight_parsers import parse_outcome_section
 
+from UFCStats_Crawlers.spiders.utils import normalize_href_url
 from UFCStats_Crawlers.spiders.utils import get_fight_id_from_url, save_crawling_stats_to_minio
 from UFCStats_Crawlers.spiders.utils import get_playwright_kwargs, get_cookies_from_playwright_page
 
@@ -56,6 +57,7 @@ class EventSpider(scrapy.Spider):
 		# Getting the href of each event
 		for row in rows:
 			event_link_selector = 'td.b-statistics__table-col i.b-statistics__table-content a::attr(href)'
+			event_link_selector = normalize_href_url(event_link_selector)
 
 			event_date_selector = '''td.b-statistics__table-col i.b-statistics__table-content
 									span.b-statistics__date::text'''
@@ -119,14 +121,14 @@ class EventSpider(scrapy.Spider):
 									'-details.js-fight-table'
 
 		rows = response.css(event_matches_selector)
-		rows = rows.css('tr::attr(data-link)').getall()
+		rows = rows.css('tr::attr(data-href)').getall()
 
 		self.crawler.stats.inc_value("events_parsed", 1)
 		self.crawler.stats.inc_value("fights_expected", len(rows))
 
 		for i, link in enumerate(rows):
 			yield scrapy.Request(
-				url=link,
+				url=normalize_href_url(link),
 				cookies=scrapy_cookies,
 				meta={
 					"event_date": response.meta.get('event_date'),

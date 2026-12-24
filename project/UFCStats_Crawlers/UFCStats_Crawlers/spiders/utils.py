@@ -61,6 +61,15 @@ async def get_cookies_from_playwright_page(response):
     }
 
 
+def normalize_href_url(href_url: str) -> str:
+    base_url = 'http://www.ufcstats.com'
+
+    if href_url.startswith(base_url):
+        return href_url
+
+    return os.path.join(base_url, href_url)
+
+
 def log_path_to_scrapyd_url(log_path: str) -> str:
     LOGS_DIR = Path("/app/scrapyd/logs")
     SCRAPYD_BASE_URL = "http://localhost:6800/"

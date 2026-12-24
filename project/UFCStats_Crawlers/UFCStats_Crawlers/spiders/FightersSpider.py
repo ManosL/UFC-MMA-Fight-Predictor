@@ -10,6 +10,7 @@ from common.schemas import CRAWLED_FIGHTER_COLUMNS
 from UFCStats_Crawlers.spiders.parsers.fighter_parsers import parse_fighter_name, parse_fighter_record
 from UFCStats_Crawlers.spiders.parsers.fighter_parsers import parse_measurements_table, parse_career_stats_table
 
+from UFCStats_Crawlers.spiders.utils import normalize_href_url
 from UFCStats_Crawlers.spiders.utils import get_fighter_id_from_url
 from UFCStats_Crawlers.spiders.utils import save_crawling_stats_to_minio
 from UFCStats_Crawlers.spiders.utils import get_playwright_kwargs, get_cookies_from_playwright_page
@@ -93,7 +94,7 @@ class FightersSpider(scrapy.Spider):
         self.crawler.stats.inc_value("fighters_expected", len(links))
         for i, link in enumerate(links):
             yield scrapy.Request(
-                url=link,
+                url=normalize_href_url(link),
                 cookies=scrapy_cookies,
                 meta={
                     "scrapy_cookies": scrapy_cookies,
