@@ -11,18 +11,18 @@ from common.minio_utils import MinioClient
 
 
 def get_fighter_id_from_url(url: str) -> str:
-    id = re.match(r'^.*ufcstats.com/fighter-details/([a-zA-Z0-9]*)(\/|\?)?.*$', url).groups()[0]
+    id = re.match(r'^(?:.*ufcstats.com(?:\:\d+)?)?/fighter-details/([a-zA-Z0-9]*)(\/|\?)?.*$', url).groups()[0]
     assert(id != None)
 
     return id
 
 
 def get_fight_id_from_url(url: str) -> str:
-    id = re.match(r'^.*ufcstats.com/fight-details/([a-zA-Z0-9]*)(\/|\?)?.*$', url).groups()[0]
+    id = re.match(r'^(?:.*ufcstats.*.com(?:\:\d+)?)?/fight-details/([a-zA-Z0-9]*)(\/|\?)?.*$', url).groups()[0]
     assert(id != None)
 
     return id.strip()
-	
+
 
 def get_playwright_kwargs(
     playwright_context: str,
@@ -36,7 +36,7 @@ def get_playwright_kwargs(
         "playwright_context": playwright_context,
         "playwright_page_methods": [
             PageMethod(
-                "wait_for_selector", 
+                "wait_for_selector",
                 selector,
                 state="attached",
             )
@@ -57,7 +57,7 @@ async def get_cookies_from_playwright_page(response):
     return {
         cookie["name"]: cookie["value"]
         for cookie in playwright_cookies
-        if cookie["domain"] in {"www.ufcstats.com", ".ufcstats.com"}
+        if cookie["domain"] in {"www.ufcstats.com", ".ufcstats.com", "www.ufcstats.com:443", ".ufcstats.com:443"}
     }
 
 
@@ -67,7 +67,7 @@ def normalize_href_url(href_url: str) -> str:
     if href_url.startswith(base_url):
         return href_url
 
-    return os.path.join(base_url, href_url)
+    return base_url + href_url if href_url[0] == '/' else base_url + "/" + href_url
 
 
 def log_path_to_scrapyd_url(log_path: str) -> str:

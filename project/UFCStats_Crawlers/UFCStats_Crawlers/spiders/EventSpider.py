@@ -117,7 +117,7 @@ class EventSpider(scrapy.Spider):
 		event_matches_selector = 	'table.b-fight-details__table.b-fight-' \
 									'details__table_style_margin-top.b-fight' \
 									'-details__table_type_event' \
-									'-details.js-fight-table'
+									'-details'
 
 		rows = response.css(event_matches_selector)
 		rows = rows.css('tr::attr(data-href)').getall()
@@ -155,7 +155,7 @@ class EventSpider(scrapy.Spider):
 				},
 			)
 			return
-		
+
 		fighter1_info = []
 		fighter2_info = []
 		fight_info = []
@@ -178,18 +178,18 @@ class EventSpider(scrapy.Spider):
 								i.b-fight-details__fight-title'''
 
 		bout_desc = response.css(bout_desc_selector).get()
-		
+
 		fight_id = response.meta.get('fight_id')
 		event_date = response.meta.get('event_date')
 		fight_index = response.meta.get('fight_index_in_event')
 		gender, title_fight, weight_class = process_bout_description(bout_desc)
 
 		fight_info.extend([
-			fight_id, 
-			event_date, 
-			fight_index, 
-			gender, 
-			weight_class, 
+			fight_id,
+			event_date,
+			fight_index,
+			gender,
+			weight_class,
 			title_fight
 		])
 
@@ -225,7 +225,7 @@ class EventSpider(scrapy.Spider):
 			match_stats_table = match_stats_table[0]  # It's the first on the webpage
 
 			fighter_1_totals, fighter_2_totals = parse_total_stats_table(match_stats_table)
-			
+
 			fighter1_info.extend(fighter_1_totals)
 			fighter2_info.extend(fighter_2_totals)
 

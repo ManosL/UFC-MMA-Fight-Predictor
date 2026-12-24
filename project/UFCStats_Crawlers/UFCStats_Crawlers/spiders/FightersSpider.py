@@ -44,7 +44,7 @@ class FightersSpider(scrapy.Spider):
             event_data = minio_client.read_csv_to_pandas(
                 os.environ.get("MINIO_RAW_DATA_BUCKET_NAME"),
                 os.path.join(version_id, "fight_new_actual_stats.csv"),
-                sep='|', 
+                sep='|',
                 header=0
             )
 
@@ -93,7 +93,6 @@ class FightersSpider(scrapy.Spider):
         print(len(links), response.url)
         self.crawler.stats.inc_value("fighters_expected", len(links))
         for i, link in enumerate(links):
-            print("Parsing Link", normalize_href_url(link))
             yield scrapy.Request(
                 url=normalize_href_url(link),
                 cookies=scrapy_cookies,
@@ -129,7 +128,7 @@ class FightersSpider(scrapy.Spider):
 
         pg_title = response.css('h2.b-content__title')
         name_div = pg_title.css('span.b-content__title-highlight::text').get()
-        
+
         fighter_name = parse_fighter_name(name_div)
 
         final_row.append(fighter_name)
@@ -153,8 +152,7 @@ class FightersSpider(scrapy.Spider):
                                 '-box_style_middle-width.js-guide.clearfix ' +
                                 'div.b-list__info-box-left.clearfix')
 
-        career_stats_table = career_stats_table.css('ul.b-list__box-list.' +
-                                            'b-list__box-list_margin-top ' +
+        career_stats_table = career_stats_table.css('ul.b-list__box-list ' +
                                             'li.b-list__box-list-item.' +
                                             'b-list__box-list-item_type_block').getall()
 

@@ -7,9 +7,9 @@ CATCHWEIGHT_CLASS_NAME: str = 'catch weight'
 
 # these weight classes are taken from https://en.wikipedia.org/wiki/Mixed_martial_arts_weight_classes
 mma_weight_classes: list[str] = [
-    'atomweight', 'strawweight', 'flyweight', 'bantamweight', 'featherweight', 
-    'lightweight', 'super lightweight', 'welterweight', 'super welterweight', 
-    'middleweight', 'super middleweight', 'light heavyweight', 'cruiserweight', 
+    'atomweight', 'strawweight', 'flyweight', 'bantamweight', 'featherweight',
+    'lightweight', 'super lightweight', 'welterweight', 'super welterweight',
+    'middleweight', 'super middleweight', 'light heavyweight', 'cruiserweight',
     'heavyweight'
 ]
 
@@ -73,7 +73,8 @@ def get_fighter_id_name_and_nickname(fighter_html: str) -> tuple[str, str, str]:
                                     span.b-link.b-fight-details__person-link::text''').get().strip()
 
     fighter_nickname = fighter_html.css('''div.b-fight-details__person-text
-                p.b-fight-details__person-title::text''').get()
+                p.b-fight-details__person-title::text''').get() or ''
+
     fighter_nickname = re.sub('\n','', fighter_nickname)
     fighter_nickname = re.match(r'(.*)"(.*)"', fighter_nickname)
 
@@ -114,7 +115,7 @@ def parse_outcome_section(
     outcome_section_selector: SelectorList
 ) -> tuple[str, str, str, str]:
     outcome = []
-    
+
     outcome.append(
         outcome_section_selector
         .css('i.b-fight-details__text-item_first i::text')
@@ -165,5 +166,5 @@ def parse_total_stats_table(
         else:
             fighter_1_info.append(stat1)
             fighter_2_info.append(stat2)
-    
+
     return fighter_1_info, fighter_2_info

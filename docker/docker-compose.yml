@@ -178,7 +178,7 @@ services:
       retries: 10
 
   mlflow:
-    image: ghcr.io/mlflow/mlflow:latest
+    image: ghcr.io/mlflow/mlflow:v3.13.1-full
     container_name: mlflow-server
     depends_on:
       postgres-2:
