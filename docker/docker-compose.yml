@@ -1,6 +1,7 @@
 services:
   minio:
-    image: quay.io/minio/minio
+    image: pgsty/silo:latest
+    container_name: minio
     env_file:
       - .env
     environment:
@@ -19,7 +20,7 @@ services:
       retries: 20
 
   create-buckets:
-    image: quay.io/minio/mc:latest
+    image: pgsty/mc:latest
     container_name: mlflow-create-buckets
     depends_on:
       minio:
