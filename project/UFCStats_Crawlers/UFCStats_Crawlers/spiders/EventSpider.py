@@ -57,7 +57,6 @@ class EventSpider(scrapy.Spider):
 		# Getting the href of each event
 		for row in rows:
 			event_link_selector = 'td.b-statistics__table-col i.b-statistics__table-content a::attr(href)'
-			event_link_selector = normalize_href_url(event_link_selector)
 
 			event_date_selector = '''td.b-statistics__table-col i.b-statistics__table-content
 									span.b-statistics__date::text'''
@@ -67,7 +66,7 @@ class EventSpider(scrapy.Spider):
 
 			if not self.is_incremental or (days_since_happened.days <= int(self.lookup_days)):
 				event_link = row.css(event_link_selector).get()
-				event_links.append(event_link)
+				event_links.append(normalize_href_url(event_link))
 
 				event_dates.append(event_date)
 			else:

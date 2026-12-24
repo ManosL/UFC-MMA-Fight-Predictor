@@ -93,6 +93,7 @@ class FightersSpider(scrapy.Spider):
         print(len(links), response.url)
         self.crawler.stats.inc_value("fighters_expected", len(links))
         for i, link in enumerate(links):
+            print("Parsing Link", normalize_href_url(link))
             yield scrapy.Request(
                 url=normalize_href_url(link),
                 cookies=scrapy_cookies,
